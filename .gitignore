@@ -1,0 +1,45 @@
+# Misc
+*.log
+.DS_Store
+.idea/
+.vscode/
+.history
+
+# Supabase
+supabase/.temp/
+supabase/config.local.toml
+
+# Environment & secrets
+.env
+.env.example
+opencode.json
+fcm/
+.superpowers/
+
+# Flutter/Dart
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+
+# Android
+**/android/**/gradle-app-signing.properties
+**/android/.gradle/
+**/android/captures/
+**/android/local.properties
+**/android/key.properties
+**/android/.idea/
+
+# iOS
+**/ios/.DS_Store
+**/ios/Flutter/.last_build_check
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Runner.xcworkspace/
+**/ios/Pods/
+
+# Web
+tasku/web/.packages
+
+.opencode/
