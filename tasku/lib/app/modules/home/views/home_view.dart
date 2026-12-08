@@ -32,6 +32,15 @@ class HomeView extends GetView<HomeController> {
               icon: const Icon(Icons.business),
               label: const Text('Onboarding / Company'),
             ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              // Modul company hanya bermakna saat client supabase siap
+              // (dev mode tanpa key: tombol tetap tampil, view akan
+              // menampilkan empty state).
+              onPressed: () => Get.toNamed(Routes.COMPANY),
+              icon: const Icon(Icons.manage_accounts),
+              label: const Text('Company'),
+            ),
           ],
         ),
       ),
