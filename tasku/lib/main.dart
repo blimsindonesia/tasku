@@ -5,7 +5,16 @@ import 'package:get/get.dart';
 
 import 'app/routes/app_pages.dart';
 import 'core/notification_service.dart';
+import 'core/rbac_provider.dart';
 import 'core/supabase_service.dart';
+
+/// Registrasi service global (Rbac) saat app mulai.
+class InitialBindings extends Bindings {
+  @override
+  void dependencies() {
+    Get.lazyPut<Rbac>(() => Rbac());
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +33,7 @@ Future<void> main() async {
       title: 'Tasku',
       initialRoute: AppPages.INITIAL,
       getPages: AppPages.routes,
+      initialBinding: InitialBindings(),
     ),
   );
 }

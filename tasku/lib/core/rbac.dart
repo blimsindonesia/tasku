@@ -55,11 +55,19 @@ Map<String, Set<String>> _builtInMatrix() {
   };
 }
 
-bool hasRolePermission(String role, String code) {
-  final matrix = _builtInMatrix();
-  if (matrix.containsKey(role)) {
-    return matrix[role]!.contains(code);
+/// Permisi role built-in; role tak dikenal → empty set.
+Set<String> builtinPermissions(String role) =>
+    _builtInMatrix()[role] ?? const {};
+
+/// Effective permission murni:
+/// - role built-in → matriks (mengabaikan [customFetched]);
+/// - role custom → hasil fetch `my_permissions()` ([customFetched]) ?? empty.
+Set<String> effectivePermissions(String role, Set<String>? customFetched) {
+  if (TaskuRoles.builtIn.contains(role)) {
+    return builtinPermissions(role);
   }
-  // Role custom: di-resolve dari tabel roles per company (RPC di S1).
-  return false;
+  return customFetched ?? const {};
 }
+
+bool hasRolePermission(String role, String code) =>
+    effectivePermissions(role, null).contains(code);
