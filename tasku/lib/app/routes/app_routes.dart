@@ -6,6 +6,7 @@ abstract class Routes {
   static const HOME = _Paths.HOME;
   static const ONBOARDING = _Paths.ONBOARDING;
   static const COMPANY = _Paths.COMPANY;
+  static const TEAM = '/team';
 }
 
 abstract class _Paths {

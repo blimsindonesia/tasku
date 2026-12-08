@@ -41,6 +41,12 @@ class HomeView extends GetView<HomeController> {
               icon: const Icon(Icons.manage_accounts),
               label: const Text('Company'),
             ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: () => Get.toNamed(Routes.TEAM),
+              icon: const Icon(Icons.groups),
+              label: const Text('Tim'),
+            ),
           ],
         ),
       ),
