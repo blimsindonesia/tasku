@@ -31,6 +31,7 @@ Future<void> main() async {
   runApp(
     GetMaterialApp(
       title: 'Tasku',
+      debugShowCheckedModeBanner: false,
       initialRoute: AppPages.INITIAL,
       getPages: AppPages.routes,
       initialBinding: InitialBindings(),
