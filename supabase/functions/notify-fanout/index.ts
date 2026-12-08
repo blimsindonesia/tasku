@@ -130,6 +130,37 @@ serve(async (req) => {
             targets = tokens?.map(t => t.token) ?? []
           }
         }
+      } else if (event.target_role === 'team_members') {
+        // S2: all members of the team owning the task (payload.team_ref =
+        // team_members.id of the task's team_ref). Independent of S4 chat.
+        const teamRef = event.payload.team_ref as string
+        if (teamRef) {
+          const { data: ref } = await supabase
+            .from('team_members')
+            .select('company_id, project_id, team')
+            .eq('id', teamRef)
+            .single()
+
+          if (ref) {
+            let q = supabase
+              .from('team_members')
+              .select('user_id')
+              .eq('company_id', ref.company_id)
+              .eq('team', ref.team)
+            if (ref.project_id) q = q.eq('project_id', ref.project_id)
+            else q = q.is('project_id', null)
+            const { data: tms } = await q
+            const memberIds = tms?.map(t => t.user_id) ?? []
+
+            if (memberIds.length > 0) {
+              const { data: tokens } = await supabase
+                .from('device_tokens')
+                .select('token')
+                .in('user_id', memberIds)
+              targets = tokens?.map(t => t.token) ?? []
+            }
+          }
+        }
       }
 
       // Send FCM if we have tokens and messaging is available
