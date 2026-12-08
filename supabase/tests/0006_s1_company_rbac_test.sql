@@ -360,4 +360,146 @@ BEGIN
   END IF;
 END $$;
 
+-- ============ 0009 review fixes ============
+
+DO $$ -- R-invite-guard (B1): tulis langsung company_invites tidak bisa set role system_admin / role tak dikenal
+DECLARE c uuid; sa uuid; pm uuid; s text; inv uuid;
+BEGIN
+  s := 's1-' || substr(gen_random_uuid()::text, 1, 8);
+  insert into companies (name) values ('ft-g-' || s);
+  select id into c from companies where name = 'ft-g-' || s;
+
+  sa := gen_random_uuid();
+  insert into auth.users (id, email, encrypted_password, raw_user_meta_data, is_sso_user, is_anonymous)
+  values (sa, s || '-sa6@test.invalid', 'x', '{}'::jsonb, false, false);
+  insert into company_members (user_id, company_id, role) values (sa, c, 'system_admin');
+
+  pm := gen_random_uuid();
+  insert into auth.users (id, email, encrypted_password, raw_user_meta_data, is_sso_user, is_anonymous)
+  values (pm, s || '-pm2@test.invalid', 'x', '{}'::jsonb, false, false);
+  insert into company_members (user_id, company_id, role) values (pm, c, 'pm');
+
+  set local role authenticated;
+
+  -- PM (CAN_INVITE_GUEST) tulis langsung: role system_admin → ditolak trigger
+  perform set_config('request.jwt.claims', json_build_object('sub', pm)::text, true);
+  BEGIN
+    insert into company_invites (company_id, email, role, invited_by)
+    values (c, s || '-x@test.invalid', 'system_admin', pm);
+    RAISE EXCEPTION 'FAIL R-invite-guard: PM bisa insert invite role system_admin';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FAIL R-invite-guard%' THEN RAISE; END IF;
+  END;
+
+  -- PM tulis langsung: role custom tak terdaftar di company → ditolak
+  BEGIN
+    insert into company_invites (company_id, email, role, invited_by)
+    values (c, s || '-x@test.invalid', 'ghost-role', pm);
+    RAISE EXCEPTION 'FAIL R-invite-guard: role custom tak dikenal lolos';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FAIL R-invite-guard%' THEN RAISE; END IF;
+  END;
+
+  -- SA update invite pending jadi system_admin → ditolak
+  perform set_config('request.jwt.claims', json_build_object('sub', sa)::text, true);
+  insert into company_invites (company_id, email, role, invited_by)
+  values (c, s || '-ok@test.invalid', 'member', sa)
+  returning id into inv;
+  BEGIN
+    update company_invites set role = 'system_admin'
+    where company_id = c and email = s || '-ok@test.invalid';
+    RAISE EXCEPTION 'FAIL R-invite-guard: update invite jadi system_admin lolos';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FAIL R-invite-guard%' THEN RAISE; END IF;
+  END;
+
+  set local role postgres;
+END $$;
+
+DO $$ -- R-accept-email (M1): token saja tidak cukup — email harus cocok
+DECLARE c uuid; sa uuid; e1 uuid; e2 uuid; s text; inv uuid; tok uuid;
+BEGIN
+  s := 's1-' || substr(gen_random_uuid()::text, 1, 8);
+  insert into companies (name) values ('ft-em-' || s);
+  select id into c from companies where name = 'ft-em-' || s;
+
+  sa := gen_random_uuid();
+  insert into auth.users (id, email, encrypted_password, raw_user_meta_data, is_sso_user, is_anonymous)
+  values (sa, s || '-sa7@test.invalid', 'x', '{}'::jsonb, false, false);
+  insert into company_members (user_id, company_id, role) values (sa, c, 'system_admin');
+
+  e1 := gen_random_uuid();
+  insert into auth.users (id, email, encrypted_password, raw_user_meta_data, is_sso_user, is_anonymous)
+  values (e1, s || '-e1@test.invalid', 'x', '{}'::jsonb, false, false);
+  e2 := gen_random_uuid();
+  insert into auth.users (id, email, encrypted_password, raw_user_meta_data, is_sso_user, is_anonymous)
+  values (e2, s || '-e2@test.invalid', 'x', '{}'::jsonb, false, false);
+
+  set local role authenticated;
+
+  -- SA undang e1 via RPC
+  perform set_config('request.jwt.claims', json_build_object('sub', sa)::text, true);
+  inv := invite_member(s || '-e1@test.invalid', 'pm');
+  select token into tok from company_invites where id = inv;
+
+  -- e2 (email beda) coba terima token e1 → ditolak
+  perform set_config('request.jwt.claims', json_build_object('sub', e2)::text, true);
+  BEGIN
+    perform accept_invite(tok);
+    RAISE EXCEPTION 'FAIL R-accept-email: email beda bisa terima invite';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FAIL R-accept-email%' THEN RAISE; END IF;
+  END;
+
+  -- e1 (pemilik email) → sukses
+  perform set_config('request.jwt.claims', json_build_object('sub', e1)::text, true);
+  perform accept_invite(tok);
+  IF not exists (select 1 from company_members
+                 where user_id = e1 and company_id = c and status = 'active' and role = 'pm')
+  THEN RAISE EXCEPTION 'FAIL R-accept-email: owner email tidak bisa join'; END IF;
+
+  set local role postgres;
+END $$;
+
+DO $$ -- R-roles-invite (M3): role dgn invite pending tidak bisa dihapus
+DECLARE c uuid; sa uuid; s text;
+BEGIN
+  s := 's1-' || substr(gen_random_uuid()::text, 1, 8);
+  insert into companies (name) values ('ft-ri-' || s);
+  select id into c from companies where name = 'ft-ri-' || s;
+
+  sa := gen_random_uuid();
+  insert into auth.users (id, email, encrypted_password, raw_user_meta_data, is_sso_user, is_anonymous)
+  values (sa, s || '-sa8@test.invalid', 'x', '{}'::jsonb, false, false);
+  insert into company_members (user_id, company_id, role) values (sa, c, 'system_admin');
+
+  insert into roles (company_id, name, permissions) values (c, 'invrole-' || s, '{CAN_VIEW_REPORTS}');
+  insert into company_invites (company_id, email, role, invited_by)
+  values (c, s || '-inv@test.invalid', 'invrole-' || s, sa);
+
+  -- role dgn invite pending → dihapus ditolak
+  BEGIN
+    delete from roles where company_id = c and name = 'invrole-' || s;
+    RAISE EXCEPTION 'FAIL R-roles-invite: role dgn invite pending berhasil dihapus';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE '%FAIL R-roles-invite%' THEN RAISE; END IF;
+  END;
+
+  -- revoke invite → hapus boleh
+  update company_invites set status = 'revoked'
+  where company_id = c and email = s || '-inv@test.invalid';
+  delete from roles where company_id = c and name = 'invrole-' || s;
+  IF exists (select 1 from roles where company_id = c and name = 'invrole-' || s)
+  THEN RAISE EXCEPTION 'FAIL R-roles-invite: role tidak terhapus setelah revoke invite'; END IF;
+END $$;
+
+-- ============ cleanup (m5): buang residu test run ini & run sebelumnya ============
+
+DO $$
+BEGIN
+  delete from email_outbox where to_email like 's1-%';
+  delete from companies where name like '%s1-%';
+  delete from auth.users where email like 's1-%' or email like 'new-s1-%';
+END $$;
+
 SELECT '0006 s1 tests passed' AS result;

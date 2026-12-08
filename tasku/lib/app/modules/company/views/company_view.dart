@@ -74,12 +74,15 @@ class CompanyView extends GetView<CompanyController> {
                 child: AnimatedBuilder(
                   animation: tab,
                   builder: (context, _) {
-                    // index "Domain" bergeser bila tab Roles ada.
-                    final domainIndex = hasRolesTab ? 2 : 1;
-                    if (tab.value == 0) return _MembersTab();
-                    if (hasRolesTab && tab.value == 1) return _RolesTab();
-                    if (tab.value == domainIndex) return _DomainsTab();
-                    return _MembersTab();
+                    // m1: clamp index bila tab Roles tak ada (mis. role
+                    // berubah jadi tanpa CAN_MANAGE_USER setelah refresh).
+                    final clamped = hasRolesTab
+                        ? tab.value
+                        : (tab.value > 1 ? 1 : tab.value);
+                    if (clamped == 0) return _MembersTab();
+                    if (hasRolesTab && clamped == 1) return _RolesTab();
+                    if (!hasRolesTab && clamped == 1) return _DomainsTab();
+                    return _DomainsTab();
                   },
                 ),
               ),
@@ -249,6 +252,23 @@ class _MembersTab extends StatelessWidget {
               )
             else
               ...members.map((m) => _MemberCard(member: m)),
+            // Resign — selalu tersedia (alasan via dialog); server tetap
+            // menolak bila caller System Admin terakhir (invariant DB).
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: controller.busy.value
+                  ? null
+                  : () => _reasonDialog(
+                        context,
+                        title: 'Resign dari company',
+                        positive: 'Resign',
+                        onConfirm: (reason) => controller.resign(reason),
+                      ),
+              icon: const Icon(Icons.exit_to_app),
+              label: const Text('Resign'),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red),
+            ),
           ],
         );
       },
@@ -256,14 +276,29 @@ class _MembersTab extends StatelessWidget {
   }
 }
 
-class _InviteForm extends StatelessWidget {
+class _InviteForm extends StatefulWidget {
   const _InviteForm();
+
+  @override
+  State<_InviteForm> createState() => _InviteFormState();
+}
+
+class _InviteFormState extends State<_InviteForm> {
+  // m2: controller di-hoist ke State supaya input user tidak hilang saat
+  // parent Obx rebuild (mis. banner error/success berubah).
+  final emailCtrl = TextEditingController();
+  final roleCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    emailCtrl.dispose();
+    roleCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<CompanyController>();
-    final emailCtrl = TextEditingController();
-    final roleCtrl = TextEditingController();
 
     return Obx(
       () {
@@ -419,48 +454,50 @@ class _MemberCard extends StatelessWidget {
       },
     );
   }
+}
 
-  static void _confirm(
-      BuildContext context, String title, String msg, VoidCallback onOk) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: Text(msg),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-          FilledButton(onPressed: () {
-            Navigator.pop(context);
-            onOk();
-          }, child: const Text('Ya')),
-        ],
-      ),
-    );
-  }
+// ============ Dialog helpers (top-level: dipakai _MembersTab & _MemberCard) ============
 
-  static Future<void> _reasonDialog(BuildContext context,
-      {required String title, required String positive,
-      required Future<void> Function(String reason) onConfirm}) async {
-    final ctrl = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(labelText: 'Alasan (opsional)'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-              child: Text(positive)),
-        ],
+void _confirm(
+    BuildContext context, String title, String msg, VoidCallback onOk) {
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text(title),
+      content: Text(msg),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+        FilledButton(onPressed: () {
+          Navigator.pop(context);
+          onOk();
+        }, child: const Text('Ya')),
+      ],
+    ),
+  );
+}
+
+Future<void> _reasonDialog(BuildContext context,
+    {required String title, required String positive,
+    required Future<void> Function(String reason) onConfirm}) async {
+  final ctrl = TextEditingController();
+  final reason = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: ctrl,
+        decoration: const InputDecoration(labelText: 'Alasan (opsional)'),
       ),
-    );
-    if (reason != null) await onConfirm(reason);
-  }
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: Text(positive)),
+      ],
+    ),
+  );
+  if (reason != null) await onConfirm(reason);
 }
 
 // ============ Tab: Roles ============
